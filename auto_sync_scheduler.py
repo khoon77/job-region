@@ -1,9 +1,9 @@
-﻿"""기존 job-portal과 동일하게 5분마다 신규 지자체 공고만 저장한다."""
+"""기존 job-portal과 동일하게 5분마다 신규 지자체 공고만 저장한다."""
 import os, sys, time
 from datetime import datetime, timedelta
 import firebase_admin
 from firebase_admin import credentials, firestore
-from naraiteo_api import RegionJobAPI
+from naraiteo_api import APIConnectionError, RegionJobAPI
 
 COLLECTION = "region_jobs"
 JOB_TYPES = (("e01", "공무원"), ("e04", "공무직 등"))
@@ -65,7 +65,25 @@ def sync():
             time.sleep(0.5)
     print(f"[DONE] 신규 {saved}건 / 목록 {list_calls}회 / 상세 {detail_calls}회")
 
-if __name__ == "__main__":
-    try: sync()
-    except Exception as exc: print(f"[FATAL] {exc}"); sys.exit(1)
+def main():
+    try:
+        sync()
+    except APIConnectionError as exc:
+        message = f"나라일터 API 연결 실패 ({exc.attempts}/{exc.attempts}). 기존 데이터는 유지하며 다음 예약 실행에서 다시 시도합니다."
+        print(f"[CONNECTION FAILED] {message}")
+        print(f"::notice title=나라일터 API 연결 실패::{message}")
+        summary_path = os.getenv("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as summary:
+                summary.write("## 지역 채용정보 동기화 결과\n\n")
+                summary.write("| 항목 | 결과 |\n|---|---|\n")
+                summary.write(f"| 상태 | 연결 실패 ({exc.attempts}/{exc.attempts}) |\n")
+                summary.write("| Firestore | 기존 데이터 유지 |\n")
+                summary.write("| 다음 동작 | 다음 예약 실행에서 재시도 |\n")
+    except Exception as exc:
+        print(f"[FATAL] {exc}")
+        sys.exit(1)
 
+
+if __name__ == "__main__":
+    main()
